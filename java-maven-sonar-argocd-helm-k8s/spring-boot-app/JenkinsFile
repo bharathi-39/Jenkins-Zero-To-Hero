@@ -1,11 +1,12 @@
+
 pipeline {
     agent {
-    docker {
-        image 'custom-jenkins-agent:v1'
-        args '--user root -v /var/run/docker.sock:/var/run/docker.sock'
+        docker {
+            image 'custom-jenkins-agent:v1'
+            args '--user root -v /var/run/docker.sock:/var/run/docker.sock'
         }
     }
-    
+
     environment {
         APP_DIR = 'java-maven-sonar-argocd-helm-k8s/spring-boot-app'
         DOCKER_IMAGE = "bharathi392000/ultimate-cicd:${BUILD_NUMBER}"
@@ -16,7 +17,11 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                echo 'Repository checked out by Jenkins SCM'
+                checkout scm
+                sh '''
+                    git config --global --add safe.directory "$WORKSPACE"
+                    git rev-parse --show-toplevel
+                '''
             }
         }
 
@@ -30,17 +35,14 @@ pipeline {
 
         stage('Static Code Analysis') {
             environment {
-                SONAR_URL = 'http://54.227.33.18:9000/'
+                SONAR_URL = 'http://54.227.33.18:9000'
             }
-
             steps {
                 dir("${APP_DIR}") {
-                    withCredentials([
-                        string(
-                            credentialsId: 'sonarqube',
-                            variable: 'SONAR_AUTH_TOKEN'
-                        )
-                    ]) {
+                    withCredentials([string(
+                        credentialsId: 'sonarqube',
+                        variable: 'SONAR_AUTH_TOKEN'
+                    )]) {
                         sh '''
                             mvn org.sonarsource.scanner.maven:sonar-maven-plugin:5.1.0.4751:sonar \
                                 -Dsonar.host.url="$SONAR_URL" \
@@ -69,42 +71,46 @@ pipeline {
         }
 
         stage('Update Deployment File') {
-    steps {
-        withCredentials([usernamePassword(
-            credentialsId: 'github',
-            usernameVariable: 'GITHUB_USER',
-            passwordVariable: 'GITHUB_TOKEN'
-        )]) {
-            sh '''
-                set -eu
-                set +x
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'github',
+                    usernameVariable: 'GITHUB_USER',
+                    passwordVariable: 'GITHUB_TOKEN'
+                )]) {
+                    sh '''
+                        set +x
+                        set -eu
 
-                git rev-parse --show-toplevel
+                        git config --global --add safe.directory "$WORKSPACE"
 
-                git config user.email "39bharathiganeshs@gmail.com"
-                git config user.name "bharathi-39"
+                        git rev-parse --show-toplevel
 
-                DEPLOY_FILE="java-maven-sonar-argocd-helm-k8s/spring-boot-app-manifests/deployment.yml"
+                        git config user.email "39bharathiganeshs@gmail.com"
+                        git config user.name "bharathi-39"
 
-                sed -i -E \
-                    "s|image: *bharathi392000/ultimate-cicd:[^[:space:]]+|image: bharathi392000/ultimate-cicd:${BUILD_NUMBER}|g" \
-                    "$DEPLOY_FILE"
+                        DEPLOY_FILE="java-maven-sonar-argocd-helm-k8s/spring-boot-app-manifests/deployment.yml"
 
-                git add "$DEPLOY_FILE"
+                        test -f "$DEPLOY_FILE"
 
-                if ! git diff --cached --quiet; then
-                    git commit -m "Update deployment image to version ${BUILD_NUMBER}"
+                        sed -i -E \
+                            "s|image: *[^[:space:]]*/ultimate-cicd:[^[:space:]]+|image: bharathi392000/ultimate-cicd:${BUILD_NUMBER}|g" \
+                            "$DEPLOY_FILE"
 
-                    AUTH_HEADER=$(printf '%s:%s' "$GITHUB_USER" "$GITHUB_TOKEN" | base64 | tr -d '\\n')
+                        git add "$DEPLOY_FILE"
 
-                    git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_HEADER" \
-                        push "https://github.com/${GIT_USER_NAME}/${GIT_REPO_NAME}.git" HEAD:main
-                else
-                    echo "No deployment changes to commit"
-                fi
-            '''
+                        if ! git diff --cached --quiet; then
+                            git commit -m "Update deployment image to version ${BUILD_NUMBER}"
+
+                            AUTH_HEADER=$(printf '%s:%s' "$GITHUB_USER" "$GITHUB_TOKEN" | base64 | tr -d '\\n')
+
+                            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_HEADER" \
+                                push "https://github.com/${GIT_USER_NAME}/${GIT_REPO_NAME}.git" HEAD:main
+                        else
+                            echo "No deployment changes to commit"
+                        fi
+                    '''
+                }
+            }
         }
     }
-}
-}
 }
