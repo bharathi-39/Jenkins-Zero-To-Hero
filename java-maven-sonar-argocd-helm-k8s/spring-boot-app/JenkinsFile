@@ -30,7 +30,7 @@ pipeline {
 
         stage('Static Code Analysis') {
             environment {
-                SONAR_URL = 'http://54.91.136.29:9000'
+                SONAR_URL = 'http://54.227.33.18:9000/'
             }
             steps {
                 dir("${APP_DIR}") {
